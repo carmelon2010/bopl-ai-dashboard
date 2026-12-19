@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bopl AI training (read-only)</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f4f2; --surface: #ffffff; --surface-2: #f7f7f5; --border: #e3e3df;
+    --text: #191919; --text-2: #666666; --text-3: #8a8a8a; --grid: #ececea;
+    --c-idle: #257de0; --c-random: #00b894; --c-old: #6a4ce2; --c-self: #f47230; --c-score: #ee7fac;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #111111; --surface: #191919; --surface-2: #202020; --border: #2c2c2c;
+      --text: #efefef; --text-2: #9c9c9c; --text-3: #777777; --grid: #262626;
+      --c-idle: #338ced; --c-random: #00a888; --c-old: #9887ef; --c-self: #e76624; --c-score: #e24d8b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+          font-weight: 600; font-size: 13px; background: var(--surface); border: 1px solid var(--border); }
+  .pill .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .meta { color: var(--text-2); font-size: 13px; margin-left: auto; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .card h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0 0 10px;
+             text-transform: uppercase; letter-spacing: 0.04em; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .fact .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .fact .l { color: var(--text-2); font-size: 12.5px; }
+  .heroes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .hero .num { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .hero .lab { color: var(--text-2); }
+  .hero .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+  .trend { font-size: 13px; font-weight: 600; margin-left: 8px; }
+  .trend.good { color: var(--good); } .trend.bad { color: var(--critical); } .trend.flat { color: var(--text-3); }
+  .row2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .row2 { grid-template-columns: 1fr; } }
+  .stage { display: flex; gap: 14px; align-items: center; }
+  .stage .emoji { font-size: 44px; }
+  .stage .name { font-size: 20px; font-weight: 650; }
+  .stage .desc { color: var(--text-2); }
+  .steps { display: flex; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+  .steps span { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-3); }
+  .steps span.done { color: var(--text-2); }
+  .steps span.now { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; align-items: center; }
+  .kv .k { color: var(--text-2); }
+  .meter { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+  .meter > div { height: 100%; border-radius: 4px; background: var(--c-idle); transition: width .6s; }
+  .copies { display: flex; gap: 6px; flex-wrap: wrap; }
+  .copies span { width: 14px; height: 14px; border-radius: 4px; background: var(--good); }
+  .copies span.idle { background: var(--warning); }
+  .copies span.off { background: var(--border); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 820px) { .charts { grid-template-columns: 1fr; } }
+  .chart-card { position: relative; }
+  .chart-card .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .chart-card .title { font-weight: 600; }
+  .chart-card .now { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .chart-card .sub { color: var(--text-3); font-size: 12px; margin-bottom: 6px; }
+  .chart { width: 100%; height: 230px; display: block; }
+  .chart.tall { height: 260px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 4px 14px rgba(0,0,0,.18);
+         white-space: nowrap; display: none; z-index: 5; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  .log { font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2); white-space: pre-wrap; margin: 0; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--text-2); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  .banner { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; border: 1px solid var(--critical); display: none; }
+  .note { color: var(--text-3); font-size: 12.5px; margin-top: 10px; }
+  .controls { margin-bottom: 16px; }
+  .controls .cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 24px; }
+  @media (max-width: 900px) { .controls .cols { grid-template-columns: 1fr; } }
+  .controls h3 { font-size: 14px; margin: 0 0 10px; }
+  .field { display: grid; grid-template-columns: 120px 1fr; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .field label { color: var(--text-2); }
+  input, select, button { font: inherit; color: var(--text); }
+  input[type=text], input[type=number], select { background: var(--surface-2); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 9px; width: 100%; }
+  input[type=range] { width: 100%; accent-color: var(--c-idle); }
+  .hint { color: var(--text-3); font-size: 12px; }
+  .warn { color: var(--critical); font-size: 12.5px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; padding: 7px 14px;
+           cursor: pointer; font-weight: 600; }
+  button.primary { background: var(--text); color: var(--surface); border-color: var(--text); }
+  button.danger { color: var(--critical); border-color: var(--critical); background: transparent; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .rgrid { display: grid; grid-template-columns: 1fr 78px; gap: 6px 10px; align-items: center; }
+  .rgrid .d { color: var(--text-3); font-size: 12px; }
+  .rgrid input { text-align: right; padding: 4px 7px; }
+  .sim { margin-top: 12px; font-variant-numeric: tabular-nums; }
+  .sim td, .sim th { padding: 3px 6px; }
+  .sim .pos { color: var(--good); } .sim .neg { color: var(--critical); }
+  .cmsg { margin-top: 10px; font-size: 13px; min-height: 1.4em; }
+  .cmsg.ok { color: var(--good); } .cmsg.bad { color: var(--critical); }
+  .fights .top { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .fights .top select { width: auto; }
+  .flist { max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .frow { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px;
+          border-bottom: 1px solid var(--border); cursor: pointer; }
+  .frow:hover { background: var(--surface-2); }
+  .frow.sel { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--text); }
+  .frow .id { color: var(--text-3); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .frow .t { font-weight: 600; }
+  .frow .sub { color: var(--text-2); font-size: 12.5px; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); margin-right: 6px; }
+  .viewer { display: grid; grid-template-columns: 1fr 290px; gap: 16px; margin-top: 14px; }
+  @media (max-width: 980px) { .viewer { grid-template-columns: 1fr; } }
+  .stage-wrap { position: relative; }
+  #fCanvas { width: 100%; display: block; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
+  .pbar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .pbar input[type=range] { flex: 1; }
+  .pbar select { width: auto; padding: 4px 6px; }
+  .pbar .time { font-variant-numeric: tabular-nums; color: var(--text-2); min-width: 92px; text-align: right; font-size: 13px; }
+  .marks { position: relative; height: 10px; margin: 2px 0 0; }
+  .marks span { position: absolute; top: 0; width: 3px; height: 10px; border-radius: 2px; background: var(--critical); transform: translateX(-1px); }
+  .who { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 600; }
+  .who i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .abil { color: var(--text-2); font-size: 12.5px; margin: 0 0 10px 20px; }
+  .vtabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .vtabs button { padding: 4px 12px; font-size: 13px; }
+  .vtabs button.on { background: var(--text); color: var(--surface); border-color: var(--text); }
+  #fVideo { width: 100%; display: block; border-radius: 10px; background: #000; }
+  .vbox { border: 1px dashed var(--border); border-radius: 10px; padding: 12px; margin-top: 12px; }
+  .vbar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); margin: 6px 0; }
+  .vbar > div { height: 100%; background: var(--c-random); transition: width .8s; }
+  .custom { display: grid; grid-template-columns: 80px 1fr; gap: 8px 10px; align-items: center; margin-top: 8px; }
+  .empty { color: var(--text-3); padding: 18px; text-align: center; }
+  .downloads { margin-left: auto; display: flex; gap: 8px; }
+  .public .ctl-only { display: none !important; }
+  a.btnlink { display: inline-block; padding: 7px 14px; border: 1px solid var(--line, #ccc); border-radius: 8px;
+              text-decoration: none; color: inherit; font-weight: 600; background: var(--card, #fff); }
+  a.btnlink:hover { border-color: #888; }
+  .dl { font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--grid, #8884);
+        color: inherit; text-decoration: none; white-space: nowrap; }
+  .dl:hover { background: #8882; }
+  .watchlocal { margin-top: 12px; font-size: 13px; }
+  .cmdrow { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+  .cmdrow code { padding: 5px 9px; border-radius: 6px; background: #8881; font-size: 13px; }
+</style>
+<script>window.BOPL_PUBLIC = true; window.BOPL_REPO = "carmelon2010/bopl-ai-dashboard";</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🧠 Bopl AI training</h1>
+    <span class="pill" id="pill"><span class="dot"></span><span id="pillText">loading…</span></span>
+    <span class="pill" id="runPill" style="display:none"></span>
+    <span class="meta" id="updated"></span>
+    <span class="downloads" id="downloads" style="display:none">
+      <a class="dl" id="dlNewest" href="download/newest" download title="The champion of the latest generation">⬇ Newest AI</a>
+      <a class="dl" id="dlBest" href="download/best" download title="The champion with the best test results so far">⬇ Best AI</a>
+    </span>
+  </header>
+
+  <div class="banner card" id="banner"></div>
+
+  <div class="facts">
+    <div class="card fact"><div class="v" id="fGen">–</div><div class="l">generation</div></div>
+    <div class="card fact"><div class="v" id="fUp">–</div><div class="l">running for</div></div>
+    <div class="card fact"><div class="v" id="fTotal">–</div><div class="l">total training time</div></div>
+    <div class="card fact"><div class="v" id="fRpm">–</div><div class="l">rounds per minute</div></div>
+    <div class="card fact"><div class="v" id="fRounds">–</div><div class="l">rounds played</div></div>
+  </div>
+
+  <div class="heroes" id="heroes"></div>
+
+  <div class="row2">
+    <div class="card">
+      <h2>Stage</h2>
+      <div class="stage"><div class="emoji" id="sEmoji">🥚</div>
+        <div><div class="name" id="sName">–</div><div class="desc" id="sDesc"></div></div></div>
+      <div class="steps" id="steps"></div>
+    </div>
+    <div class="card">
+      <h2>Right now</h2>
+      <div class="kv">
+        <div class="k" id="genLabel">Generation</div><div><div class="meter"><div id="genBar" style="width:0"></div></div></div>
+        <div class="k"></div><div id="genText" style="color:var(--text-2);font-size:13px"></div>
+        <div class="k">nova CPU</div><div><div class="meter"><div id="cpuBar" style="width:0;background:var(--c-random)"></div></div></div>
+        <div class="k"></div><div id="cpuText" style="color:var(--text-2);font-size:13px"></div>
+        <div class="k">Game copies</div><div class="copies" id="copies"></div>
+        <div class="k">Brains</div><div id="brains" style="color:var(--text-2)"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card controls" id="controls" style="display:none">
+    <h2>Controls</h2>
+    <div class="cols">
+      <div>
+        <h3>Training</h3>
+        <div class="field"><label for="cRun">Run</label>
+          <div><select id="cRun"></select>
+            <input type="text" id="cNewName" placeholder="new run name, e.g. aggressive-2" style="display:none;margin-top:6px" maxlength="40">
+            <div class="hint" id="cRunHint"></div></div></div>
+        <div class="field"><label for="cWorkers">Game copies</label>
+          <div><input type="range" id="cWorkers" min="1" max="40" value="8">
+            <div class="hint"><b id="cWorkersN">8</b> copies at the same time · each uses one core and about 0.5 GB</div>
+            <div class="warn" id="cWorkersWarn" style="display:none">nova is shared with other students. Above 24 copies, keep an eye on the CPU bar.</div></div></div>
+        <div class="field"><label for="cCpus">Which cores</label>
+          <div><input type="text" id="cCpus" placeholder="any (or e.g. 0-15, or 0,2,4,6)" maxlength="80">
+            <div class="hint" id="cCpusHint">leave empty to let nova choose</div></div></div>
+        <div class="btns">
+          <button class="primary" id="cStart">Start training</button>
+          <button class="danger" id="cStop">Stop</button>
+        </div>
+        <div class="cmsg" id="cMsg"></div>
+      </div>
+      <div>
+        <h3>Reward <span class="hint" id="cRewardFor"></span></h3>
+        <div class="rgrid" id="cReward"></div>
+        <div class="btns">
+          <button id="cRewardSave">Save reward</button>
+          <button id="cRewardReset">Reset to defaults</button>
+        </div>
+        <div class="hint" style="margin-top:6px">Saving applies from the next generation, no restart. Start/Restart also uses these numbers for the run it starts.</div>
+        <table class="sim" id="cSim"></table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card fights" id="fights" style="display:none">
+    <h2>Fights</h2>
+    <div class="top">
+      <select id="fKind"><option value="all">All fights</option><option value="test">Champion tests</option>
+        <option value="ffa">Free-for-alls</option><option value="rerun">Reruns</option><option value="custom">Custom fights</option></select>
+      <select id="fGenFilter"></select>
+      <span class="hint" id="fCount"></span>
+      <span class="hint" id="fQueue" style="margin-left:auto"></span>
+    </div>
+    <div class="flist" id="fList"><div class="empty">Loading fights…</div></div>
+
+    <div class="viewer" id="fViewer" style="display:none">
+      <div class="stage-wrap">
+        <div class="vtabs" id="fTabs" style="display:none">
+          <button id="tabVideo" class="on">🎬 Game video</button><button id="tabDiagram">Diagram</button>
+        </div>
+        <video id="fVideo" controls playsinline preload="metadata" style="display:none"></video>
+        <div id="fDiagram">
+        <canvas id="fCanvas"></canvas>
+        <div class="pbar">
+          <button id="fPlay" title="play / pause (space)">▶</button>
+          <input type="range" id="fSeek" min="0" max="0" value="0" aria-label="timeline">
+          <select id="fSpeed" title="speed"><option value="0.25">¼×</option><option value="0.5">½×</option>
+            <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+          <span class="time" id="fTime">0.0 s</span>
+        </div>
+        <div class="marks" id="fMarks"></div>
+        <div class="hint">Space: play/pause · ← →: one frame · red marks: someone died · grey shapes: platforms, dots: projectiles</div>
+        </div>
+      </div>
+      <div>
+        <h3 id="fTitle" style="margin:0 0 4px"></h3>
+        <div class="hint" id="fMeta" style="margin-bottom:12px"></div>
+        <div id="fWho"></div>
+        <div id="fResult" style="font-weight:600;margin:8px 0 12px"></div>
+        <div class="btns ctl-only">
+          <button id="fRerun">Run again</button>
+          <button id="fRerun5">Run again ×5</button>
+        </div>
+        <div class="hint ctl-only" style="margin-top:6px">Same fighters, level, abilities and luck. If it plays out differently, something in the game isn't repeatable.</div>
+        <div class="watchlocal ctl-only">
+          <div><b>Watch it in the real game on your computer</b> (live, drawn by your graphics card). In a terminal on your laptop:</div>
+          <div class="cmdrow"><code id="fCmd"></code><button id="fCopy">Copy</button></div>
+        </div>
+        <div class="vbox" id="fVbox"></div>
+      </div>
+    </div>
+
+    <h3 class="ctl-only" style="margin:18px 0 0">Set up a fight</h3>
+    <div class="custom ctl-only">
+      <label for="xA">Fighter 1</label><select id="xA"></select>
+      <label for="xB">Fighter 2</label><select id="xB"></select>
+      <label for="xC">Fighter 3</label><select id="xC"></select>
+      <label for="xD">Fighter 4</label><select id="xD"></select>
+      <label for="xLevel">Level</label><select id="xLevel"></select>
+      <label for="xCount">How many</label><input type="number" id="xCount" min="1" max="10" value="3" style="width:90px">
+    </div>
+    <div class="btns ctl-only"><button class="primary" id="xGo">Start fights</button></div>
+    <div class="cmsg ctl-only" id="fMsg"></div>
+  </div>
+
+  <div class="charts" id="charts"></div>
+  <div id="scoreWrap"></div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>Latest log</h2>
+    <pre class="log" id="log"></pre>
+  </div>
+
+  <details>
+    <summary>Show the numbers as a table</summary>
+    <div class="card" style="margin-top:8px;overflow:auto;max-height:420px"><table id="table"></table></div>
+  </details>
+  <p class="note">Charts show a 5-generation average (line) over each generation's own test result (dots).
+    Each test is 8 rounds against that opponent, so single generations are noisy. Updates every 5 seconds.</p>
+</div>
+
+<script>
+const METRICS = [
+  { key: "win_vs_idle",   title: "Beats a bot that does nothing", short: "vs do-nothing", color: "--c-idle",  good: true },
+  { key: "win_vs_random", title: "Beats a button-masher",         short: "vs button-masher", color: "--c-random", good: true },
+  { key: "win_vs_old",    title: "Beats itself from 10 gens ago", short: "vs old self", color: "--c-old",   good: true },
+  { key: "selfkill_bench",title: "Kills itself (water, falls)",   short: "self-kills", color: "--c-self",  good: false },
+];
+const STAGES = [
+  ["🥚", "Just hatched", "Random brains, still flailing around. Give it a few generations."],
+  ["🐣", "Learning not to fall in the water", "Most losses are still self-inflicted."],
+  ["🚶", "Learning to fight", "It survives now; next it has to find and hit the other slime."],
+  ["🥊", "Fighter", "Hunts and wins against simple bots. Getting sharper every generation."],
+  ["🏆", "Veteran", "Reliably beats bots without dying. Install it and try it yourself!"],
+];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+const $ = id => document.getElementById(id);
+function dur(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return `${d}d ${h}h`; if (h) return `${h}h ${String(m).padStart(2, "0")}m`; if (m) return `${m}m`; return `${s}s`;
+}
+function smooth(vals, n = 5) {
+  return vals.map((_, i) => {
+    const w = vals.slice(Math.max(0, i - n + 1), i + 1).filter(v => v != null);
+    return w.length ? w.reduce((a, b) => a + b, 0) / w.length : null;
+  });
+}
+function trendOf(s, good) {
+  const xs = s.filter(v => v != null);
+  if (xs.length < 6) return { cls: "flat", text: "" };
+  const d = xs[xs.length - 1] - xs[Math.max(0, xs.length - 11)];
+  if (Math.abs(d) < 0.03) return { cls: "flat", text: "─ steady" };
+  const up = d > 0;
+  return { cls: up === good ? "good" : "bad", text: `${up ? "▲" : "▼"} ${Math.round(Math.abs(d) * 100)} pts in 10 gens` };
+}
+function stageIndex(S) {
+  if (!S || S.idle.length < 3) return 0;
+  const last = a => a[a.length - 1];
+  const idle = last(S.idle) ?? 0, rnd = last(S.random) ?? 0, sk = last(S.self) ?? 1;
+  if (sk > 0.25) return 1;
+  if (idle < 0.5) return 2;
+  if (idle >= 0.85 && rnd >= 0.85 && sk < 0.1) return 4;
+  return 3;
+}
+
+// ---------- SVG chart with crosshair tooltip
+function drawChart(host, gens, raw, avg, opt) {
+  const svgNS = "http://www.w3.org/2000/svg";
+  let svg = host.querySelector("svg");
+  if (!svg) { svg = document.createElementNS(svgNS, "svg"); svg.setAttribute("class", "chart" + (opt.tall ? " tall" : "")); host.appendChild(svg); }
+  const W = svg.clientWidth || host.clientWidth || 500, H = svg.clientHeight || 230;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const m = { l: 42, r: 12, t: 10, b: 26 };
+  const color = css(opt.color), grid = css("--grid"), t2 = css("--text-3"), surf = css("--surface");
+  let lo = 0, hi = 1;
+  const pts = raw.concat(avg).filter(v => v != null);
+  if (!opt.pct) {
+    lo = pts.length ? Math.min(...pts) : 0; hi = pts.length ? Math.max(...pts) : 1;
+    const span = (hi - lo) || 1; lo -= span * 0.1; hi += span * 0.1;
+  }
+  const n = gens.length;
+  const x = i => m.l + (n <= 1 ? (W - m.l - m.r) / 2 : i * (W - m.l - m.r) / (n - 1));
+  const y = v => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
+  const fmt = v => opt.pct ? Math.round(v * 100) + "%" : v.toFixed(1);
+  let s = "";
+  const ticks = opt.pct ? [0, 0.25, 0.5, 0.75, 1] : [lo, (lo + hi) / 2, hi];
+  for (const tv of ticks) {
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(tv)}" y2="${y(tv)}" stroke="${grid}" stroke-width="1"/>`;
+    s += `<text x="${m.l - 8}" y="${y(tv) + 4}" text-anchor="end" font-size="11" fill="${t2}">${fmt(tv)}</text>`;
+  }
+  if (n) {
+    const step = Math.max(1, Math.ceil(n / 7));
+    for (let i = 0; i < n; i += step)
+      s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${t2}">${gens[i]}</text>`;
+    if ((n - 1) % step) s += `<text x="${x(n - 1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${t2}">${gens[n - 1]}</text>`;
+    // area + line for the average
+    const seg = avg.map((v, i) => v == null ? null : [x(i), y(v)]).filter(Boolean);
+    if (seg.length) {
+      const line = seg.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("");
+      const base = y(opt.pct ? 0 : lo);
+      s += `<path d="${line}L${seg[seg.length - 1][0]},${base}L${seg[0][0]},${base}Z" fill="${color}" opacity="0.12"/>`;
+      s += `<path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    // per-generation results
+    if (n <= 400) raw.forEach((v, i) => { if (v != null) s += `<circle cx="${x(i)}" cy="${y(v)}" r="2.5" fill="${color}" opacity="0.35"/>`; });
+  } else {
+    s += `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="${t2}">waiting for the first generation…</text>`;
+  }
+  s += `<line class="xh" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" stroke="${t2}" stroke-dasharray="3 3" visibility="hidden"/>`;
+  s += `<circle class="mk" r="5" fill="${color}" stroke="${surf}" stroke-width="2" visibility="hidden"/>`;
+  s += `<rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent"/>`;
+  svg.innerHTML = s;
+  const tip = host.querySelector(".tip"), xh = svg.querySelector(".xh"), mk = svg.querySelector(".mk");
+  svg.onmousemove = e => {
+    if (!n) return;
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) * (W / r.width);
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - m.l) / ((W - m.l - m.r) / Math.max(1, n - 1)))));
+    const v = avg[i] ?? raw[i];
+    xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+    if (v != null) { mk.setAttribute("cx", x(i)); mk.setAttribute("cy", y(v)); mk.setAttribute("visibility", "visible"); }
+    tip.innerHTML = `Generation <b>${gens[i]}</b><br>5-gen average: <b>${avg[i] == null ? "–" : fmt(avg[i])}</b>` +
+                    `<br>This generation: <b>${raw[i] == null ? "–" : fmt(raw[i])}</b>`;
+    tip.style.display = "block";
+    const hostR = host.getBoundingClientRect();
+    let left = e.clientX - hostR.left + 14;
+    if (left + tip.offsetWidth > hostR.width - 4) left = e.clientX - hostR.left - tip.offsetWidth - 14;
+    tip.style.left = left + "px"; tip.style.top = (e.clientY - hostR.top - 10) + "px";
+  };
+  svg.onmouseleave = () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); mk.setAttribute("visibility", "hidden"); };
+}
+
+function chartCard(id, title, colorVar, tall) {
+  const c = document.createElement("div");
+  c.className = "card chart-card"; c.id = id;
+  c.innerHTML = `<div class="head"><span class="title"><span class="swatch" style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;background:var(${colorVar})"></span>${title}</span><span class="now"></span></div>
+    <div class="sub"></div><div class="plot"></div><div class="tip"></div>`;
+  return c;
+}
+
+// ---------- layout once
+const chartsEl = $("charts");
+for (const mtr of METRICS) chartsEl.appendChild(chartCard("c_" + mtr.key, mtr.title, mtr.color));
+$("scoreWrap").appendChild(chartCard("c_score", "Training score of the best brain", "--c-score", true));
+const heroes = $("heroes");
+for (const mtr of METRICS) {
+  const h = document.createElement("div"); h.className = "card hero"; h.id = "h_" + mtr.key;
+  h.innerHTML = `<div class="lab"><span class="swatch" style="background:var(${mtr.color})"></span>${mtr.title}</div>
+    <div><span class="num">–</span><span class="trend"></span></div>
+    <div class="lab" style="font-size:12px">${mtr.good ? "higher is better" : "lower is better"} · last 5 generations</div>`;
+  heroes.appendChild(h);
+}
+
+let last = null, lastFetch = 0;
+function render() {
+  const d = last; if (!d) return;
+  const st = d.status || {}, H = d.history || [];
+  const running = d.running && st.state !== "stopped";
+  const state = running ? (st.state || "running") : "stopped";
+  const col = { running: "--good", starting: "--warning", stopping: "--warning", stopped: "--critical" }[state] || "--text-3";
+  document.querySelector("#pill .dot").style.background = css(col);
+  $("pillText").textContent = { running: "Running", starting: "Starting", stopping: "Stopping", stopped: "Stopped" }[state] || state;
+  if (!window.BOPL_PUBLIC) $("updated").textContent = `nova · updated ${Math.round((Date.now() - lastFetch) / 1000)}s ago`;
+
+  $("fGen").textContent = st.gen ?? "–";
+  $("fUp").textContent = running && st.started ? dur(st.now - st.started) : "–";
+  $("fTotal").textContent = dur(st.train_seconds);
+  $("fRpm").textContent = running ? Math.round(st.rounds_per_min || 0) : "0";
+  $("fRounds").textContent = (st.rounds_done || 0).toLocaleString();
+
+  const gens = H.map(h => h.gen);
+  const S = {};
+  for (const mtr of METRICS) S[mtr.key] = { raw: H.map(h => h[mtr.key] ?? null) };
+  for (const mtr of METRICS) S[mtr.key].avg = smooth(S[mtr.key].raw);
+  for (const mtr of METRICS) {
+    const a = S[mtr.key].avg, v = a.length ? a[a.length - 1] : null, t = trendOf(a, mtr.good);
+    const h = $("h_" + mtr.key);
+    h.querySelector(".num").textContent = pct(v);
+    const tr = h.querySelector(".trend"); tr.className = "trend " + t.cls; tr.textContent = t.text;
+    const c = $("c_" + mtr.key);
+    c.querySelector(".now").textContent = pct(v);
+    c.querySelector(".sub").textContent = mtr.good ? "higher is better" : "lower is better";
+    drawChart(c.querySelector(".plot"), gens, S[mtr.key].raw, a, { color: mtr.color, pct: true });
+  }
+  const scoreRaw = H.map(h => h.fit_best ?? null), scoreAvg = smooth(scoreRaw);
+  const sc = $("c_score");
+  sc.querySelector(".now").textContent = scoreAvg.length ? scoreAvg[scoreAvg.length - 1].toFixed(1) : "–";
+  sc.querySelector(".sub").textContent = "the reward the best brain earned each generation (wins, kills, surviving; minus self-kills)";
+  drawChart(sc.querySelector(".plot"), gens, scoreRaw, scoreAvg, { color: "--c-score", pct: false, tall: true });
+
+  const si = stageIndex({ idle: S.win_vs_idle.avg, random: S.win_vs_random.avg, self: S.selfkill_bench.avg });
+  $("sEmoji").textContent = STAGES[si][0]; $("sName").textContent = STAGES[si][1]; $("sDesc").textContent = STAGES[si][2];
+  $("steps").innerHTML = STAGES.map((s, i) => `<span class="${i < si ? "done" : i === si ? "now" : ""}">${s[0]} ${s[1]}</span>`).join("");
+
+  const gd = st.gen_done || 0, gt = st.gen_total || 0;
+  if (running && gt) {
+    const bench = st.phase === "benchmark";
+    $("genLabel").textContent = `Generation ${st.gen}`;
+    $("genBar").style.width = (bench ? 100 : gd / gt * 100) + "%";
+    const rpm = st.rounds_per_min || 0;
+    $("genText").textContent = bench ? "testing the champion…" :
+      `${gd} / ${gt} rounds · about ${rpm ? dur((gt - gd) / rpm * 60) : "?"} left` + (H.length ? ` · last one took ${dur(H[H.length - 1].seconds)}` : "");
+  } else { $("genBar").style.width = "0"; $("genText").textContent = running ? "starting…" : "not training"; }
+  const load = (st.load || [0])[0], cpus = st.cpus || 1;
+  $("cpuBar").style.width = Math.min(100, load / cpus * 100) + "%";
+  $("cpuText").textContent = st.cpus ? `${Math.round(load / cpus * 100)}% of ${cpus} cores in use (all users)` : "–";
+  const ws = st.workers || [], wanted = running ? (st.workers_wanted || ws.length) : 0;
+  let cp = ws.map(w => `<span class="${w.state === "playing" ? "" : "idle"}" title="copy ${w.id}: ${w.state}, ${w.rounds} rounds"></span>`).join("");
+  for (let i = ws.length; i < wanted; i++) cp += `<span class="off" title="not connected"></span>`;
+  $("copies").innerHTML = cp || `<span style="width:auto;background:none;color:var(--text-3)">none</span>`;
+  $("brains").textContent = st.pop ? `${st.pop} competing, network ${(st.network || []).join("-")}` : "–";
+
+  $("log").textContent = (d.log || []).map(l => l.slice(11)).join("\n");
+  const rows = H.slice(-200).reverse();
+  $("table").innerHTML = `<tr><th>Generation</th>${METRICS.map(m => `<th>${m.short}</th>`).join("")}<th>score</th><th>took</th></tr>` +
+    rows.map(h => `<tr><td>${h.gen}</td>${METRICS.map(m => `<td>${pct(h[m.key])}</td>`).join("")}<td>${(h.fit_best ?? 0).toFixed(1)}</td><td>${dur(h.seconds)}</td></tr>`).join("");
+}
+
+// ---------- controls
+const REWARD_INFO = [
+  ["win", "Win", "last one alive, with a kill"], ["win_passive", "Passive win", "last alive, others died on their own"],
+  ["kill", "Kill", "for each opponent killed"],
+  ["died", "Died", "died, any way"], ["self_kill", "Self-kill (extra)", "fell in the water / off the map / own ability"],
+  ["own_ability", "Own ability (extra)", "on top of that: killed by its own ability"],
+  ["survival", "Survival", "max, for staying alive a full minute"], ["approach", "Approach", "max, for staying close"],
+  ["ability", "Abilities", "max, for 10 ability presses"], ["timeout", "Timeout", "nobody died in time"],
+  ["engage", "Engage", "max, for 10 abilities aimed at an enemy in range"],
+  ["explore", "Leave spawn", "max, for getting 30+ units from the spawn point"],
+  ["pickup", "Pickups", "per ability picked up (max 3), more for useful ones"],
+];
+const NAME_OK = /^[A-Za-z0-9_-]{1,40}$/;
+let formInit = false, rewardDirty = false;
+for (const [k, label, desc] of REWARD_INFO) {
+  const l = document.createElement("div"); l.innerHTML = `${label} <span class="d">${desc}</span>`;
+  const i = document.createElement("input"); i.type = "number"; i.step = "0.5"; i.min = -50; i.max = 50; i.id = "r_" + k;
+  i.addEventListener("input", () => { rewardDirty = true; simulate(); });
+  $("cReward").append(l, i);
+}
+function readReward() {
+  const R = {};
+  for (const [k] of REWARD_INFO) { const v = parseFloat($("r_" + k).value); R[k] = isFinite(v) ? Math.max(-50, Math.min(50, v)) : 0; }
+  return R;
+}
+function setReward(R) { for (const [k] of REWARD_INFO) $("r_" + k).value = R[k]; simulate(); }
+// The same five strategies from the reward lesson, scored with the numbers in the form.
+function simulate() {
+  const R = readReward();
+  const A = R.survival + R.timeout;
+  const B = R.win_passive + R.survival * 20 / 60;
+  const C1 = R.win + R.kill + R.survival * 15 / 60 + R.approach * 0.75 + R.ability;
+  const C2 = R.died + R.survival * 15 / 60 + R.approach * 0.75 + R.ability;
+  const C3 = R.died + R.self_kill + R.survival * 10 / 60 + R.approach * 0.75 + R.ability * 0.5;
+  const f = v => `<td class="${v >= 0 ? "pos" : "neg"}">${v >= 0 ? "+" : ""}${v.toFixed(1)}</td>`;
+  let be = C1 > C2 ? (A - C2) / (C1 - C2) : 1;
+  be = Math.max(0, Math.min(1, be));
+  $("cSim").innerHTML = `<tr><th>If the brain…</th><th>it scores</th></tr>
+    <tr><td>hides until the time runs out</td>${f(A)}</tr>
+    <tr><td>waits, and the opponent drowns itself</td>${f(B)}</tr>
+    <tr><td>fights and wins</td>${f(C1)}</tr>
+    <tr><td>fights and loses</td>${f(C2)}</tr>
+    <tr><td>slips into the water</td>${f(C3)}</tr>
+    <tr><td colspan="2" style="padding-top:8px">Fighting beats hiding if it wins at least <b>${Math.round(be * 100)}%</b> of fights
+      ${be > 0.2 ? '<span class="warn">: high, so young brains will learn to hide</span>' : "✓"}</td></tr>`;
+}
+function fillRuns(d) {
+  const sel = $("cRun"), keep = sel.value;
+  sel.innerHTML = d.runs.map(r => `<option value="${r.name}">${r.name}: ${r.gens} generations${r.name === d.run ? " (current)" : ""}</option>`).join("")
+    + `<option value="__new">+ New run (fresh brains)…</option>`;
+  sel.value = keep || d.run;
+}
+function runHint() {
+  const d = last, v = $("cRun").value;
+  $("cNewName").style.display = v === "__new" ? "" : "none";
+  $("cRunHint").textContent = v === "__new" ? "starts from random brains; the current run is kept"
+    : v === d.run ? "continues this run where it left off" : `switches to "${v}" and continues it`;
+}
+function showMsg(ok, text) { const m = $("cMsg"); m.className = "cmsg " + (ok ? "ok" : "bad"); m.textContent = text || ""; }
+async function post(body) {
+  try {
+    const r = await fetch("control", { method: "POST", headers: { "Content-Type": "application/json", "X-Bopl": "1" },
+                                       body: JSON.stringify(body), cache: "no-store" });
+    const j = await r.json().catch(() => ({ ok: false, message: "HTTP " + r.status }));
+    showMsg(j.ok, j.message);
+    return j.ok;
+  } catch (e) { showMsg(false, "Can't reach nova: " + e.message); return false; }
+  finally { setTimeout(poll, 700); }
+}
+$("cRun").addEventListener("change", runHint);
+$("cWorkers").addEventListener("input", () => {
+  const n = +$("cWorkers").value; $("cWorkersN").textContent = n; $("cWorkersWarn").style.display = n > 24 ? "" : "none";
+});
+$("cStart").addEventListener("click", async () => {
+  const d = last, sel = $("cRun").value;
+  const name = sel === "__new" ? $("cNewName").value.trim() : sel;
+  if (!NAME_OK.test(name) || name === "current") return showMsg(false, "Run name: up to 40 letters, digits, - or _");
+  const workers = +$("cWorkers").value, cpus = $("cCpus").value.trim();
+  const isNew = !d.runs.some(r => r.name === name);
+  let q = `${d.running ? "Restart" : "Start"} training as run "${name}" with ${workers} game copies${cpus ? " on cores " + cpus : ""}?`;
+  if (d.running) q += "\n\nThe current training is saved first, so nothing is lost.";
+  if (isNew) q += `\n\n"${name}" is a new run: it starts from random brains.`;
+  else if (name !== d.run) q += `\n\nThis continues the existing run "${name}" (with the reward shown).`;
+  if (!confirm(q)) return;
+  if (await post({ action: "start", workers, run: name, cpus, reward: readReward() })) rewardDirty = false;
+});
+$("cStop").addEventListener("click", () => {
+  if (confirm("Stop the training? It saves first; you can continue it later with Start.")) post({ action: "stop" });
+});
+$("cRewardSave").addEventListener("click", async () => {
+  if (await post({ action: "reward", reward: readReward() })) rewardDirty = false;
+});
+$("cRewardReset").addEventListener("click", () => { setReward(last.reward_defaults); rewardDirty = true; });
+
+// Read-only public copy (published to a static site by publish_public.py): no controls, no fights,
+// data from data.json, the AI downloads as files.
+const PUBLIC = !!window.BOPL_PUBLIC;
+if (PUBLIC) document.body.classList.add("public");
+if (PUBLIC) document.querySelectorAll(".k").forEach(k => { k.textContent = k.textContent.replace("nova", "Server"); });
+
+function renderControls() {
+  const d = last;
+  if (PUBLIC) {
+    if (d && d.downloads) {
+      $("downloads").style.display = "";
+      for (const [id, which] of [["dlNewest", "newest"], ["dlBest", "best"]]) {
+        const a = $(id), gen = d.downloads[which];
+        a.href = `download/${which}.json`;
+        a.setAttribute("download", `bopl-ai-${d.run}-${gen}-${which}.json`);
+        a.textContent = which === "newest" ? `⬇ Newest AI (${gen})` : `⬇ Best AI (${gen})`;
+        a.title = "Put it in the game's AI mod folder as brain.json (BepInEx/plugins/<the mod>/brain.json). It is picked up at the next level.";
+      }
+    }
+    return;
+  }
+  if (!d || d.cores == null) return;
+  $("controls").style.display = "";
+  const st = d.status || {};
+  $("runPill").style.display = ""; $("runPill").textContent = "run: " + d.run;
+  if (d.downloads) {
+    $("downloads").style.display = "";
+    $("dlNewest").textContent = `⬇ Newest AI (gen ${d.downloads.newest})`;
+    $("dlBest").textContent = `⬇ Best AI (gen ${d.downloads.best})`;
+    $("dlNewest").title = `Champion of generation ${d.downloads.newest}, the latest one. Put it in the game as BepInEx/plugins/AIBopls/brain.json`;
+    $("dlBest").title = `Generation ${d.downloads.best}: the champion with the best test results so far. Put it in the game as BepInEx/plugins/AIBopls/brain.json`;
+  } else $("downloads").style.display = "none";
+  if (!formInit) {
+    $("cWorkers").max = d.cores;
+    $("cWorkers").value = Math.min(d.cores, st.workers_wanted || 8);
+    $("cWorkers").dispatchEvent(new Event("input"));
+    $("cCpus").value = st.cpu_list || "";
+    $("cCpusHint").textContent = `leave empty to let nova choose · nova has cores 0-${d.cores - 1}`;
+    formInit = true;
+  }
+  fillRuns(d); runHint();
+  if (!rewardDirty) setReward(d.reward);
+  $("cRewardFor").textContent = `for run "${d.run}"${rewardDirty ? " · unsaved changes" : ""}`;
+  const busy = d.control && d.control.busy;
+  $("cStart").textContent = busy ? busy + "…" : d.running ? "Restart with these settings" : "Start training";
+  $("cStart").disabled = !!busy;
+  $("cStop").disabled = !!busy || !d.running;
+  if (busy) showMsg(true, busy + "… (this can take up to 30 seconds)");
+  else if (d.control && d.control.message && !$("cMsg").textContent.startsWith("Reward"))
+    showMsg(d.control.ok, d.control.message);
+}
+
+// ---------- fights: list, viewer, reruns, custom fights
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const KIND_TAG = { test: "test", ffa: "free-for-all", rerun: "rerun", custom: "custom" };
+let F = null, fSel = null, fRec = null, fFrame = 0, fPlaying = false, fLast = 0, fAcc = 0, fFormInit = false;
+const PCOL = () => [css("--c-self"), css("--c-idle"), css("--c-random"), css("--c-score")];
+
+const VCOL = ["yellow", "purple", "player 3", "player 4"]; // the game's colours (3 and 4: see the video)
+let showDiagram = false;
+function videoPanel() {
+  if (!fSel || !F) return;
+  const id = fSel.id, v = (F.videos || {})[id], R = F.render || {};
+  const has = v && v.ok;
+  $("fTabs").style.display = has ? "" : "none";
+  const useVideo = has && !showDiagram;
+  $("tabVideo").className = useVideo ? "on" : ""; $("tabDiagram").className = useVideo ? "" : "on";
+  $("fDiagram").style.display = useVideo ? "none" : "";
+  const vid = $("fVideo");
+  if (useVideo) {
+    if (vid.dataset.id !== id) { vid.dataset.id = id; vid.src = PUBLIC ? `videos/${id}.mp4` : "video/" + id; vid.muted = true; vid.play().catch(() => {}); setPlaying(false); }
+    vid.style.display = "";
+  } else { vid.style.display = "none"; if (!vid.paused) vid.pause(); }
+  let h;
+  if (has) {
+    h = `🎬 Game video · ${(v.size / 1e6).toFixed(1)} MB · rendered in ${Math.round(v.renderSeconds / 60)} min<br>` +
+        (v.exact ? `<span style="color:var(--good)">✓ exact replay of the recorded fight</span>`
+                 : `<span class="warn">⚠ the replay drifted from the recording at frame ${v.firstDiff}</span>`);
+  } else if (R.state === "rendering" || R.state === "encoding") {
+    if (R.fight === id) {
+      const pct = Math.min(100, R.frames / Math.max(1, R.expected) * 100);
+      const left = R.frames > 30 ? (R.expected - R.frames) / (R.frames / Math.max(1, R.elapsed)) : null;
+      h = `<b>${R.state === "encoding" ? "Encoding the video…" : "Rendering in the real game…"}</b>
+        <div class="vbar"><div style="width:${pct}%"></div></div>
+        <span class="hint">${R.frames} / ${R.expected} frames${left ? ` · about ${dur(left)} left` : ""}</span>`;
+    } else if ((R.queue || []).includes(id)) h = `Waiting in line for a video (${R.queue.indexOf(id) + 1} of ${R.queue.length}; another fight is rendering now)`;
+  }
+  if (!h && (R.queue || []).includes(id)) h = `Waiting in line for a video…`;
+  if (!h && PUBLIC) {
+    const repo = window.BOPL_REPO;
+    const url = repo && `https://github.com/${repo}/issues/new?title=${encodeURIComponent("video " + id)}` +
+      `&body=${encodeURIComponent("Please make a game video of fight " + id + ". (Just press Create / Submit; nova picks this up within 2 minutes.)")}`;
+    h = R.state === "off" ? `<span class="hint">No game video of this fight yet, and the video maker on nova is off right now. The diagram above replays the fight.</span>` :
+      (url ? `<a class="btnlink" href="${url}" target="_blank" rel="noopener">🎬 Request game video</a>
+       <div class="hint" style="margin-top:6px">Opens a short request on GitHub (needs a GitHub account): press <b>Create</b> there.
+       nova checks for requests every 2 minutes, films the fight in the real game (about 15-20× its length) and the video
+       appears here at the next update after that.</div>` : `<span class="hint">No game video of this fight yet: the diagram above replays it.</span>`);
+  }
+  if (!h) {
+    const failed = v && !v.ok ? `<div class="warn" style="margin-bottom:6px">Last try failed: ${esc(v.error)}</div>` : "";
+    h = failed + (R.state === "off" ? `<span class="hint">The video renderer isn't running on nova (it starts with the web dashboard).</span>` :
+      `<button id="fMakeVideo">🎬 Make game video</button>
+       <div class="hint" style="margin-top:6px">nova replays this fight in the real game and films it. About 15-20× the fight's length.</div>`);
+  }
+  $("fVbox").innerHTML = h;
+  const b = $("fMakeVideo");
+  if (b) b.onclick = () => { postFight({ action: "video", fight: id }); b.disabled = true; setTimeout(loadFights, 1500); };
+}
+$("tabVideo").addEventListener("click", () => { showDiagram = false; videoPanel(); });
+$("tabDiagram").addEventListener("click", () => { showDiagram = true; videoPanel(); drawFight(); });
+
+function resultText(e) {
+  const n = i => esc(e.players[i].label);
+  if (e.winner < 0) return e.how === "timeout" ? "Draw: time ran out" : "Draw";
+  if (e.players.length > 2) {
+    const k = e.stats && e.stats[e.winner] ? e.stats[e.winner].kills || 0 : 0;
+    return `${n(e.winner)} won${k ? ` with ${k} kill${k > 1 ? "s" : ""}` : ", the others fell"}`;
+  }
+  return `${n(e.winner)} won, ${e.how === "self-kill" ? `${n(1 - e.winner)} fell / killed itself` : "by a kill"}`;
+}
+async function loadFights() {
+  try {
+    const r = await fetch(PUBLIC ? "fights.json" : "fights", { cache: "no-store" });
+    if (!r.ok) return;
+    F = await r.json();
+  } catch (e) { return; }
+  $("fights").style.display = "";
+  const gens = [...new Set(F.fights.map(f => f.gen))].sort((a, b) => b - a);
+  const gsel = $("fGenFilter"), keep = gsel.value;
+  gsel.innerHTML = `<option value="all">every generation</option>` + gens.map(g => `<option value="${g}">generation ${g}</option>`).join("");
+  gsel.value = keep !== "" && keep !== "all" && gens.includes(+keep) ? keep : "all";
+  if (!fFormInit && F.gens.length) {
+    const opts = `<option value="champion">current champion</option>` +
+      F.gens.slice().reverse().map(g => `<option value="gen:${g}">gen ${g} champion</option>`).join("") +
+      `<option value="random">button-masher</option><option value="idle">does nothing</option><option value="claude">Claude (hand-written)</option>`;
+    $("xA").innerHTML = opts; $("xB").innerHTML = opts;
+    $("xC").innerHTML = `<option value="">nobody</option>` + opts; $("xD").innerHTML = `<option value="">nobody</option>` + opts;
+    $("xC").value = ""; $("xD").value = "";
+    $("xA").value = "champion"; $("xB").value = F.gens.length > 1 ? `gen:${F.gens[0]}` : "random";
+    const names = F.levels.names || [];
+    $("xLevel").innerHTML = `<option value="-1">random level</option>` +
+      (F.levels.pool || []).map(i => `<option value="${i}">${esc(names[i] || "level " + i)}</option>`).join("");
+    fFormInit = true;
+  }
+  renderFightList();
+  videoPanel();
+}
+function renderFightList() {
+  if (!F) return;
+  const kind = $("fKind").value, gen = $("fGenFilter").value;
+  const list = F.fights.filter(f => (kind === "all" || f.kind === kind) && (gen === "all" || f.gen === +gen)).reverse();
+  $("fCount").textContent = `${list.length} fight${list.length === 1 ? "" : "s"}`;
+  $("fList").innerHTML = list.length ? list.slice(0, 200).map(f => `
+    <div class="frow ${fSel && fSel.id === f.id ? "sel" : ""}" data-id="${f.id}">
+      <span class="id">#${+f.id}</span>
+      <div><div class="t"><span class="tag">${KIND_TAG[f.kind] || esc(f.kind)}</span>${(F.videos || {})[f.id]?.ok ? "🎬 " : ""}${esc(f.title)}</div>
+        <div class="sub">${resultText(f)} · ${f.seconds}s · ${esc(f.levelName)}</div></div>
+      <button data-id="${f.id}">▶ Watch</button>
+    </div>`).join("") : `<div class="empty">No recorded fights yet. The champion's test fights appear after each generation.</div>`;
+}
+$("fList").addEventListener("click", e => {
+  const row = e.target.closest("[data-id]");
+  if (row) openFight(row.dataset.id);
+});
+$("fKind").addEventListener("change", renderFightList);
+$("fGenFilter").addEventListener("change", renderFightList);
+
+async function openFight(id) {
+  const meta = F.fights.find(f => f.id === id);
+  fSel = meta; renderFightList();
+  $("fCmd").textContent = `bopl show ${meta.id}`;
+  if (!location.hash.startsWith("#fight=" + id)) history.replaceState(null, "", "#fight=" + id);
+  $("fViewer").style.display = "";
+  $("fTitle").textContent = `#${+id} ${meta.title}`;
+  $("fMeta").textContent = `${meta.levelName} · generation ${meta.gen} · ${new Date(meta.time * 1000).toLocaleString()}`;
+  $("fResult").innerHTML = resultText(meta) + ` <span class="hint">(${meta.seconds}s)</span>`;
+  const col = PCOL();
+  showDiagram = false;
+  $("fWho").innerHTML = meta.players.map((p, i) => `<div class="who"><i style="background:${col[i]}"></i>${esc(p.label)} <span class="hint" style="font-weight:400">· ${VCOL[i]} in the video</span></div>
+    <div class="abil">${(meta.abilNames[i] || []).map(esc).join(" · ") || "no abilities recorded"}</div>`).join("");
+  fRec = null; drawFight(); videoPanel();
+  try {
+    let d;
+    if (PUBLIC) {   // a static .json.gz: unpack it here
+      const r = await fetch(`fights/${id}.json.gz`);
+      if (!r.ok) throw new Error("not in the public copy");
+      d = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
+    } else {
+      const r = await fetch("fight/" + id);
+      if (!r.ok) throw new Error(await r.text());
+      d = await r.json();
+    }
+    if (fSel.id !== id) return;
+    fRec = d.rec;
+  } catch (e) { $("fResult").textContent = "Couldn't load this fight: " + e.message; return; }
+  fFrame = 0; $("fSeek").max = fRec.frames - 1; $("fSeek").value = 0;
+  fitView();
+  // death marks on the timeline
+  const marks = [];
+  for (let i = 0; i < (fRec.n || 2); i++) {
+    const f = fRec.p.findIndex(fr => fr[i * 6 + 3] === 0);
+    if (f >= 0) marks.push(f);
+  }
+  $("fMarks").innerHTML = marks.map(f => `<span style="left:${(f / Math.max(1, fRec.frames - 1)) * 100}%"></span>`).join("");
+  setPlaying(!((F.videos || {})[id] || {}).ok);
+  $("fViewer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function setPlaying(on) {
+  fPlaying = on && !!fRec; $("fPlay").textContent = fPlaying ? "❚❚" : "▶";
+  if (fPlaying) { if (fFrame >= fRec.frames - 1) fFrame = 0; fLast = performance.now(); fAcc = 0; requestAnimationFrame(tickFight); }
+}
+function tickFight(t) {
+  if (!fPlaying || !fRec) return;
+  const fps = 60 / fRec.every * +$("fSpeed").value;
+  fAcc += (t - fLast) / 1000 * fps; fLast = t;
+  const step = Math.floor(fAcc);
+  if (step > 0) { fAcc -= step; fFrame = Math.min(fRec.frames - 1, fFrame + step); $("fSeek").value = fFrame; drawFight(); }
+  if (fFrame >= fRec.frames - 1) return setPlaying(false);
+  requestAnimationFrame(tickFight);
+}
+$("fPlay").addEventListener("click", () => setPlaying(!fPlaying));
+$("fSeek").addEventListener("input", () => { fFrame = +$("fSeek").value; drawFight(); });
+addEventListener("keydown", e => {
+  if (!fRec || $("fViewer").style.display === "none" || ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) && document.activeElement.type !== "range") return;
+  const vid = $("fVideo");
+  if (vid.style.display !== "none") {
+    if (e.key === " " && document.activeElement !== vid) { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); }
+    return;
+  }
+  if (e.key === " ") { e.preventDefault(); setPlaying(!fPlaying); }
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault(); setPlaying(false);
+    fFrame = Math.max(0, Math.min(fRec.frames - 1, fFrame + (e.key === "ArrowRight" ? 1 : -1)));
+    $("fSeek").value = fFrame; drawFight();
+  }
+});
+
+// World coordinates are stored as tenths of a unit. The view is fixed per fight: the area the
+// players moved in (plus a margin), like the game's camera, kept at the game's widest shape.
+const WX0 = -100, WX1 = 100, WY0 = -30, WY1 = 45, ASPECT = (WY1 - WY0) / (WX1 - WX0);
+let V = { x0: WX0, x1: WX1, y0: WY0, y1: WY1 };
+function fitView() {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const fr of fRec.p) for (let i = 0; i < (fRec.n || 2); i++) {
+    if (!fr[i * 6 + 3]) continue;
+    const x = fr[i * 6] / 10, y = fr[i * 6 + 1] / 10;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (x0 > x1) { V = { x0: WX0, x1: WX1, y0: WY0, y1: WY1 }; return; }
+  const m = 14, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let w = Math.max(70, x1 - x0 + 2 * m, (y1 - y0 + 2 * m) / ASPECT);
+  w = Math.min(w, WX1 - WX0);
+  const h = w * ASPECT;
+  const nx0 = Math.max(WX0, Math.min(WX1 - w, cx - w / 2)), ny0 = Math.max(WY0, Math.min(WY1 - h, cy - h / 2));
+  V = { x0: nx0, x1: nx0 + w, y0: ny0, y1: ny0 + h };
+}
+function drawFight() {
+  const cv = $("fCanvas"), dpr = devicePixelRatio || 1;
+  const W = cv.clientWidth || 800, H = Math.round(W * ASPECT);
+  cv.style.height = H + "px";
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const k = W / (V.x1 - V.x0), X = v => (v / 10 - V.x0) * k, Y = v => (V.y1 - v / 10) * k;
+  g.clearRect(0, 0, W, H);
+  if (!fRec) { g.fillStyle = css("--text-3"); g.font = "14px system-ui"; g.textAlign = "center"; g.fillText("loading…", W / 2, H / 2); return; }
+  const f = fFrame;
+  // water
+  const wy = Y(fRec.water);
+  g.fillStyle = css("--c-idle"); g.globalAlpha = 0.22; g.fillRect(0, wy, W, H - wy); g.globalAlpha = 1;
+  g.strokeStyle = css("--c-idle"); g.lineWidth = 2; g.beginPath(); g.moveTo(0, wy); g.lineTo(W, wy); g.stroke();
+  // platforms: the last shape list at or before this frame
+  let shapes = null;
+  for (const [sf, list] of fRec.s) { if (sf <= f) shapes = list; else break; }
+  if (shapes) {
+    g.fillStyle = g.strokeStyle = css("--text-3"); g.lineJoin = "round";
+    for (let i = 0; i + 7 < shapes.length; i += 8) {
+      const [cx, cy, rx, ry, ux, uy, rad] = shapes.slice(i, i + 7);
+      g.beginPath();
+      g.moveTo(X(cx + rx + ux), Y(cy + ry + uy)); g.lineTo(X(cx - rx + ux), Y(cy - ry + uy));
+      g.lineTo(X(cx - rx - ux), Y(cy - ry - uy)); g.lineTo(X(cx + rx - ux), Y(cy + ry - uy)); g.closePath();
+      g.fill();
+      if (rad > 0) { g.lineWidth = rad / 10 * k * 2; g.stroke(); }
+    }
+  }
+  // circles (projectiles, and the players' own bodies)
+  const c = fRec.c[f] || [];
+  g.fillStyle = css("--text-2"); g.globalAlpha = 0.55;
+  for (let i = 0; i + 3 < c.length; i += 4) { g.beginPath(); g.arc(X(c[i]), Y(c[i + 1]), Math.max(1.5, c[i + 2] / 10 * k), 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  // players
+  const p = fRec.p[f], col = PCOL();
+  for (let i = 0; i < (fRec.n || 2); i++) {
+    const [x, y, size, alive, bits] = p.slice(i * 6, i * 6 + 5);
+    const r = 0.76 * size / 100; // the game's player body radius (PlayerPhysics.radius x size)
+    const px = X(x), py = Y(y), pr = Math.max(4, r * k);
+    if (!alive) {
+      g.strokeStyle = col[i]; g.lineWidth = 3; g.globalAlpha = 0.6;
+      g.beginPath(); g.moveTo(px - 7, py - 7); g.lineTo(px + 7, py + 7); g.moveTo(px + 7, py - 7); g.lineTo(px - 7, py + 7); g.stroke();
+      g.globalAlpha = 1; continue;
+    }
+    if (bits & 14) { g.strokeStyle = col[i]; g.lineWidth = 2; g.globalAlpha = 0.5; g.beginPath(); g.arc(px, py, pr + 7, 0, 7); g.stroke(); g.globalAlpha = 1; }
+    g.fillStyle = col[i]; g.beginPath(); g.arc(px, py, pr, 0, 7); g.fill();
+    g.strokeStyle = css("--surface"); g.lineWidth = 2; g.stroke();
+    g.fillStyle = css("--text"); g.font = "600 12px system-ui"; g.textAlign = "center";
+    g.fillText(String(i + 1), px, py - pr - 6 - (bits & 1 ? 4 : 0));
+  }
+  $("fTime").textContent = `${(f * fRec.every / 60).toFixed(1)} / ${((fRec.frames - 1) * fRec.every / 60).toFixed(1)} s`;
+}
+addEventListener("resize", () => { if (fRec) drawFight(); });
+
+function fighter(v) { return v.startsWith("gen:") ? { kind: "gen", gen: +v.slice(4) } : { kind: v }; }
+function fightMsg(ok, t) { const m = $("fMsg"); m.className = "cmsg " + (ok ? "ok" : "bad"); m.textContent = t; }
+async function postFight(body) {
+  try {
+    const r = await fetch("control", { method: "POST", headers: { "Content-Type": "application/json", "X-Bopl": "1" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({ ok: false, message: "HTTP " + r.status }));
+    fightMsg(j.ok, j.message);
+  } catch (e) { fightMsg(false, "Can't reach nova: " + e.message); }
+  setTimeout(loadFights, 4000);
+}
+$("fRerun").addEventListener("click", () => fSel && postFight({ action: "rerun", fight: fSel.id, count: 1 }));
+$("fCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("fCmd").textContent); $("fCopy").textContent = "Copied"; }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("fCmd")); getSelection().removeAllRanges(); getSelection().addRange(r); $("fCopy").textContent = "Press Ctrl+C"; }
+  setTimeout(() => $("fCopy").textContent = "Copy", 2000);
+});
+$("fRerun5").addEventListener("click", () => fSel && postFight({ action: "rerun", fight: fSel.id, count: 5 }));
+$("xGo").addEventListener("click", () => {
+  const n = Math.max(1, Math.min(10, parseInt($("xCount").value) || 1));
+  const body = { action: "custom", A: fighter($("xA").value), B: fighter($("xB").value), level: +$("xLevel").value, count: n };
+  if ($("xC").value) body.C = fighter($("xC").value);
+  if ($("xD").value) body.D = fighter($("xD").value);
+  postFight(body);
+});
+// Links like #fight=000123&t=4.5 open a fight at that moment (and the page keeps the link up to date).
+let hashDone = false;
+function openFromHash() {
+  const m = /fight=([0-9]{6})(?:&t=([0-9.]+))?/.exec(location.hash);
+  if (!m || !F || !F.fights.some(f => f.id === m[1])) return;
+  const t = parseFloat(m[2] || "0");
+  openFight(m[1]).then(() => {
+    if (t > 0 && fRec) { setPlaying(false); fFrame = Math.min(fRec.frames - 1, Math.round(t * 60 / fRec.every)); $("fSeek").value = fFrame; drawFight(); }
+  });
+}
+addEventListener("hashchange", openFromHash);
+$("fSeek").addEventListener("change", () => {
+  if (fSel && fRec) history.replaceState(null, "", `#fight=${fSel.id}&t=${(fFrame * fRec.every / 60).toFixed(1)}`);
+});
+loadFights().then(() => { if (!hashDone) { hashDone = true; openFromHash(); } });
+// Refresh the list every 15 s, or every 4 s while a video for the open fight is on its way.
+setInterval(() => {
+  const R = F && F.render || {}, id = fSel && fSel.id;
+  const busy = id && (R.fight === id || (R.queue || []).includes(id));
+  if (busy || Date.now() - (window._lf || 0) > 15000) { window._lf = Date.now(); loadFights(); }
+}, 4000);
+
+async function poll() {
+  try {
+    const r = await fetch(PUBLIC ? "data.json" : "data", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    last = await r.json(); lastFetch = Date.now();
+    $("banner").style.display = "none";
+  } catch (e) {
+    const b = $("banner");
+    b.style.display = "block";
+    b.textContent = PUBLIC ? `Can't load the data right now (${e.message}). Retrying…`
+      : `Can't reach nova right now (${e.message}). Is the TAU VPN on? Showing the last data; retrying…`;
+  }
+  render();
+  renderControls();
+  const q = last && last.status && last.status.fights_queued;
+  $("fQueue").textContent = q ? `${q} requested fight${q > 1 ? "s" : ""} waiting to be played…` : "";
+}
+poll();
+setInterval(poll, 5000);
+setInterval(() => {
+  if (!last) return;
+  if (PUBLIC) {
+    const at = last.published_at ? new Date(last.published_at * 1000) : null;
+    $("updated").textContent = at ? `read-only copy · from ${Math.max(0, Math.round((Date.now() - at) / 60000))} min ago (new data every few minutes)` : "read-only copy";
+  } else $("updated").textContent = `nova · updated ${Math.round((Date.now() - lastFetch) / 1000)}s ago`;
+}, 1000);
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+</script>
+</body>
+</html>
